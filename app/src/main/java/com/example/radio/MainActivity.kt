@@ -65,7 +65,7 @@ import java.net.URL
 import java.util.Locale
 
 private const val StationConfigUrl =
-    "https://raw.githubusercontent.com/lwhaine/JohnsRadio/main/stations.json"
+    "https://raw.githubusercontent.com/lwhaine/JohnsRadio/master/stations.json"
 private const val FiveLiveUrl =
     "http://as-hls-ww-live.akamaized.net/pool_89021708/live/ww/bbc_radio_five_live/" +
         "bbc_radio_five_live.isml/bbc_radio_five_live-audio%3d96000.norewind.m3u8"
