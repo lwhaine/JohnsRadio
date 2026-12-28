@@ -4,25 +4,29 @@
       "id": "5",
       "label": "5",
       "ttsName": "5 Live",
+      "aliases": ["5 Live", "Radio 5", "Radio 5 Live", "BBC 5 Live"],
       "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_89021708/live/ww/bbc_radio_five_live/bbc_radio_five_live.isml/bbc_radio_five_live-audio%3d96000.norewind.m3u8"
     },
     {
       "id": "G",
       "label": "G",
       "ttsName": "Gloucestershire",
+      "aliases": ["Radio Gloucestershire", "BBC Radio Gloucestershire", "Gloucester"],
       "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_74607547/live/ww/bbc_radio_gloucestershire/bbc_radio_gloucestershire.isml/bbc_radio_gloucestershire-audio%3d96000.norewind.m3u8"
     },
     {
       "id": "6",
       "label": "6",
       "ttsName": "6 Music",
+      "aliases": ["Radio 6", "Six Music", "BBC 6 Music"],
       "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_81827798/live/ww/bbc_6music/bbc_6music.isml/bbc_6music-audio%3d96000.norewind.m3u8"
     },
     {
       "id": "3",
-      "label" : "3",
-      "ttsName" : "Radio 3",
-      "hlsUrl" : "http://as-hls-ww-live.akamaized.net/pool_23461179/live/ww/bbc_radio_three/bbc_radio_three.isml/bbc_radio_three-audio%3d96000.norewind.m3u8"
+      "label": "3",
+      "ttsName": "Radio 3",
+      "aliases": ["BBC Radio 3", "BBC Radio Three", "Three"],
+      "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_23461179/live/ww/bbc_radio_three/bbc_radio_three.isml/bbc_radio_three-audio%3d96000.norewind.m3u8"
     }
   ]
 }

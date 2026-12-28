@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -52,104 +51,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
 import com.example.radio.ui.theme.RadioTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONException
-import org.json.JSONObject
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 
-private const val StationConfigUrl =
-    "https://raw.githubusercontent.com/lwhaine/JohnsRadio/master/stations.json"
-private const val FiveLiveUrl =
-    "http://as-hls-ww-live.akamaized.net/pool_89021708/live/ww/bbc_radio_five_live/" +
-        "bbc_radio_five_live.isml/bbc_radio_five_live-audio%3d96000.norewind.m3u8"
-private const val GloucestershireUrl =
-    "http://as-hls-ww-live.akamaized.net/pool_74607547/live/ww/bbc_radio_gloucestershire/" +
-        "bbc_radio_gloucestershire.isml/bbc_radio_gloucestershire-audio%3d96000.norewind.m3u8"
-
-data class Station(
-    val id: String,
-    val label: String,
-    val ttsName: String,
-    val hlsUrl: String
-)
-
-private val FallbackStations = listOf(
-    Station("5", "5", "5 Live", FiveLiveUrl),
-    Station("G", "G", "Gloucestershire", GloucestershireUrl)
-)
 private val MutedYellow = Color(0xFFFFD600)
-
-private object StationConfigRepository {
-    fun fetch(): List<Station>? {
-        val connection = URL(StationConfigUrl).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
-            connection.requestMethod = "GET"
-
-            if (connection.responseCode !in 200..299) {
-                throw IOException("Station config returned HTTP ${connection.responseCode}")
-            }
-
-            val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parse(json)
-        } catch (exception: IOException) {
-            Log.w("StationConfig", "Unable to fetch hosted station config", exception)
-            null
-        } catch (exception: JSONException) {
-            Log.w("StationConfig", "Hosted station config is invalid", exception)
-            null
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun parse(json: String): List<Station> {
-        val stationsJson = JSONObject(json).getJSONArray("stations")
-        if (stationsJson.length() == 0) {
-            throw JSONException("The station list is empty")
-        }
-
-        return buildList(stationsJson.length()) {
-            for (index in 0 until stationsJson.length()) {
-                val stationJson = stationsJson.getJSONObject(index)
-                val station = Station(
-                    id = stationJson.getString("id").trim(),
-                    label = stationJson.getString("label").trim(),
-                    ttsName = stationJson.getString("ttsName").trim(),
-                    hlsUrl = stationJson.getString("hlsUrl").trim()
-                )
-                if (station.id.isEmpty() || station.label.isEmpty() ||
-                    station.ttsName.isEmpty() || station.hlsUrl.isEmpty() ||
-                    !station.hlsUrl.startsWith("http://") &&
-                    !station.hlsUrl.startsWith("https://")
-                ) {
-                    throw JSONException("Station ${index + 1} has invalid values")
-                }
-                add(station)
-            }
-        }
-    }
-}
 
 private class RadioAnnouncementController(
     context: Context,
-    private val player: ExoPlayer
+    private val setRadioDucked: (Boolean) -> Unit,
 ) {
-    private companion object {
-        const val DUCKED_RADIO_VOLUME = 0.2f
-    }
-
     private var isTtsReady = false
-    private var isMuted = false
-    private var isDucking = false
+    private var isReleased = false
     private var pendingAnnouncement: String? = null
     private var utteranceId = 0
     private val textToSpeech: TextToSpeech
@@ -174,26 +86,18 @@ private class RadioAnnouncementController(
         )
         textToSpeech.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                isDucking = true
-                applyRadioVolume()
+                if (!isReleased) setRadioDucked(true)
             }
 
             override fun onDone(utteranceId: String?) {
-                isDucking = false
-                applyRadioVolume()
+                if (!isReleased) setRadioDucked(false)
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                isDucking = false
-                applyRadioVolume()
+                if (!isReleased) setRadioDucked(false)
             }
         })
-    }
-
-    fun setMuted(muted: Boolean) {
-        isMuted = muted
-        applyRadioVolume()
     }
 
     fun announce(message: String) {
@@ -205,31 +109,20 @@ private class RadioAnnouncementController(
     }
 
     fun release() {
+        isReleased = true
         textToSpeech.stop()
         textToSpeech.shutdown()
     }
 
     private fun speakNow(message: String) {
-        isDucking = true
-        applyRadioVolume()
+        setRadioDucked(true)
         val result = textToSpeech.speak(
             message,
             TextToSpeech.QUEUE_FLUSH,
             Bundle(),
-            "radio-announcement-${utteranceId++}"
+            "radio-announcement-${utteranceId++}",
         )
-        if (result == TextToSpeech.ERROR) {
-            isDucking = false
-            applyRadioVolume()
-        }
-    }
-
-    private fun applyRadioVolume() {
-        player.volume = when {
-            isMuted -> 0f
-            isDucking -> DUCKED_RADIO_VOLUME
-            else -> 1f
-        }
+        if (result == TextToSpeech.ERROR) setRadioDucked(false)
     }
 }
 
@@ -238,17 +131,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
         )
         setContent {
             RadioTheme {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = Color.Black
+                    containerColor = Color.Black,
                 ) { innerPadding ->
                     RadioScreen(
-                        stations = FallbackStations,
-                        modifier = Modifier.padding(innerPadding)
+                        stations = FALLBACK_STATIONS,
+                        modifier = Modifier.padding(innerPadding),
                     )
                 }
             }
@@ -261,7 +154,7 @@ fun RadioScreen(
     stations: List<Station>,
     modifier: Modifier = Modifier,
     initialStationIndex: Int = 0,
-    initialMuted: Boolean = false
+    initialMuted: Boolean = false,
 ) {
     var currentStationIndex by rememberSaveable { mutableIntStateOf(initialStationIndex) }
     var isMuted by rememberSaveable { mutableStateOf(initialMuted) }
@@ -270,17 +163,15 @@ fun RadioScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalInspectionMode.current
-    val player = remember(context, isPreview) {
-        if (isPreview) null else ExoPlayer.Builder(context).build()
-    }
-    val latestMuted by rememberUpdatedState(isMuted)
-    val announcementController = remember(context, player) {
-        player?.let { RadioAnnouncementController(context, it) }
+    val announcementController = remember(context) {
+        if (isPreview) null else RadioAnnouncementController(context) {
+            RadioPlaybackService.setDucked(context, it)
+        }
     }
 
     if (!isPreview) {
         LaunchedEffect(stations) {
-            val remoteStations = withContext(Dispatchers.IO) {
+            val remoteStations = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 StationConfigRepository.fetch()
             }
             if (remoteStations != null) {
@@ -292,38 +183,35 @@ fun RadioScreen(
 
     val currentStation = availableStations.getOrNull(currentStationIndex)
         ?: availableStations.firstOrNull()
-    val currentUrl = currentStation?.hlsUrl.orEmpty()
+    val latestStation by rememberUpdatedState(currentStation)
+    val latestMuted by rememberUpdatedState(isMuted)
 
-    LaunchedEffect(player, currentUrl) {
-        if (player != null && currentUrl.isNotEmpty()) {
-            player.setMediaItem(MediaItem.fromUri(currentUrl))
-            player.prepare()
-            player.playWhenReady = lifecycleOwner.lifecycle.currentState
-                .isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(currentStation?.id, isMuted) {
+        if (!isPreview && currentStation != null &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            RadioPlaybackService.startStation(context, currentStation.id)
+            RadioPlaybackService.setMuted(context, isMuted)
         }
     }
 
-    LaunchedEffect(announcementController, latestMuted) {
-        announcementController?.setMuted(latestMuted)
-    }
-
-    if (player != null && announcementController != null) {
-        DisposableEffect(player, announcementController, lifecycleOwner) {
+    if (!isPreview) {
+        DisposableEffect(lifecycleOwner) {
             val observer = object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
-                    player.play()
+                    latestStation?.let { RadioPlaybackService.startStation(context, it.id) }
+                    RadioPlaybackService.setMuted(context, latestMuted)
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
-                    player.pause()
+                    RadioPlaybackService.stop(context)
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
-
             onDispose {
                 lifecycleOwner.lifecycle.removeObserver(observer)
-                announcementController.release()
-                player.release()
+                RadioPlaybackService.stop(context)
+                announcementController?.release()
             }
         }
     }
@@ -333,7 +221,7 @@ fun RadioScreen(
             .fillMaxSize()
             .background(Color.Black)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Surface(
             onClick = {
@@ -341,9 +229,12 @@ fun RadioScreen(
                     val nextStationIndex = (currentStationIndex + 1) % availableStations.size
                     val nextStation = availableStations[nextStationIndex]
                     currentStationIndex = nextStationIndex
+                    if (!isPreview) {
+                        RadioPlaybackService.startStation(context, nextStation.id)
+                    }
                     val mutedSuffix = if (isMuted) ". Your radio audio is muted." else ""
                     announcementController?.announce(
-                        "Switching to ${nextStation.ttsName}$mutedSuffix"
+                        "Switching to ${nextStation.ttsName}$mutedSuffix",
                     )
                 }
             },
@@ -356,13 +247,13 @@ fun RadioScreen(
                 },
             shape = RoundedCornerShape(24.dp),
             color = Color.Black,
-            border = BorderStroke(4.dp, Color.White)
+            border = BorderStroke(4.dp, Color.White),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = currentStation?.label.orEmpty(),
@@ -370,7 +261,7 @@ fun RadioScreen(
                     fontSize = 150.sp,
                     fontWeight = FontWeight.Bold,
                     lineHeight = 48.sp,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -383,7 +274,7 @@ fun RadioScreen(
             onClick = {
                 val nextMuted = !isMuted
                 isMuted = nextMuted
-                announcementController?.setMuted(nextMuted)
+                if (!isPreview) RadioPlaybackService.setMuted(context, nextMuted)
                 announcementController?.announce(if (nextMuted) "Muted" else "Unmuted")
             },
             modifier = Modifier
@@ -395,17 +286,17 @@ fun RadioScreen(
                 },
             shape = RoundedCornerShape(24.dp),
             color = Color.Black,
-            border = BorderStroke(4.dp, muteBorderAndIconColor)
+            border = BorderStroke(4.dp, muteBorderAndIconColor),
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(id = muteIconRes),
                     contentDescription = null,
                     tint = muteBorderAndIconColor,
-                    modifier = Modifier.size(160.dp)
+                    modifier = Modifier.size(160.dp),
                 )
             }
         }
@@ -417,10 +308,10 @@ fun RadioScreen(
 fun RadioScreenPreview() {
     RadioTheme {
         RadioScreen(
-            stations = FallbackStations,
+            stations = FALLBACK_STATIONS,
             modifier = Modifier.background(Color.Black),
             initialStationIndex = 0,
-            initialMuted = false
+            initialMuted = false,
         )
     }
 }
@@ -430,10 +321,10 @@ fun RadioScreenPreview() {
 fun RadioScreenMutedPreview() {
     RadioTheme {
         RadioScreen(
-            stations = FallbackStations,
+            stations = FALLBACK_STATIONS,
             modifier = Modifier.background(Color.Black),
             initialStationIndex = 1,
-            initialMuted = true
+            initialMuted = true,
         )
     }
 }

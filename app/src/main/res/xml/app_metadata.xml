@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata
+    xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Radio plays live radio stations. Its functions can start the radio, switch to a requested station from the current hosted station list, list available stations, and mute or unmute only the radio audio. The hosted station list may change over time; use the current station list when resolving station names and aliases."
+    appfn:displayDescription="@string/app_functions_display_description" />
