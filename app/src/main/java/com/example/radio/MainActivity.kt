@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -54,8 +55,17 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.radio.ui.theme.RadioTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
+private const val StationConfigUrl =
+    "https://raw.githubusercontent.com/lwhaine/JohnsRadio/main/stations.json"
 private const val FiveLiveUrl =
     "http://as-hls-ww-live.akamaized.net/pool_89021708/live/ww/bbc_radio_five_live/" +
         "bbc_radio_five_live.isml/bbc_radio_five_live-audio%3d96000.norewind.m3u8"
@@ -63,15 +73,71 @@ private const val GloucestershireUrl =
     "http://as-hls-ww-live.akamaized.net/pool_74607547/live/ww/bbc_radio_gloucestershire/" +
         "bbc_radio_gloucestershire.isml/bbc_radio_gloucestershire-audio%3d96000.norewind.m3u8"
 
-private val Stations = linkedMapOf(
-    "5" to FiveLiveUrl,
-    "G" to GloucestershireUrl
+data class Station(
+    val id: String,
+    val label: String,
+    val ttsName: String,
+    val hlsUrl: String
 )
-private val StationSpokenNames = mapOf(
-    "5" to "5 Live",
-    "G" to "Gloucestershire"
+
+private val FallbackStations = listOf(
+    Station("5", "5", "5 Live", FiveLiveUrl),
+    Station("G", "G", "Gloucestershire", GloucestershireUrl)
 )
 private val MutedYellow = Color(0xFFFFD600)
+
+private object StationConfigRepository {
+    fun fetch(): List<Station>? {
+        val connection = URL(StationConfigUrl).openConnection() as HttpURLConnection
+        return try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            connection.requestMethod = "GET"
+
+            if (connection.responseCode !in 200..299) {
+                throw IOException("Station config returned HTTP ${connection.responseCode}")
+            }
+
+            val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parse(json)
+        } catch (exception: IOException) {
+            Log.w("StationConfig", "Unable to fetch hosted station config", exception)
+            null
+        } catch (exception: JSONException) {
+            Log.w("StationConfig", "Hosted station config is invalid", exception)
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parse(json: String): List<Station> {
+        val stationsJson = JSONObject(json).getJSONArray("stations")
+        if (stationsJson.length() == 0) {
+            throw JSONException("The station list is empty")
+        }
+
+        return buildList(stationsJson.length()) {
+            for (index in 0 until stationsJson.length()) {
+                val stationJson = stationsJson.getJSONObject(index)
+                val station = Station(
+                    id = stationJson.getString("id").trim(),
+                    label = stationJson.getString("label").trim(),
+                    ttsName = stationJson.getString("ttsName").trim(),
+                    hlsUrl = stationJson.getString("hlsUrl").trim()
+                )
+                if (station.id.isEmpty() || station.label.isEmpty() ||
+                    station.ttsName.isEmpty() || station.hlsUrl.isEmpty() ||
+                    !station.hlsUrl.startsWith("http://") &&
+                    !station.hlsUrl.startsWith("https://")
+                ) {
+                    throw JSONException("Station ${index + 1} has invalid values")
+                }
+                add(station)
+            }
+        }
+    }
+}
 
 private class RadioAnnouncementController(
     context: Context,
@@ -181,7 +247,7 @@ class MainActivity : ComponentActivity() {
                     containerColor = Color.Black
                 ) { innerPadding ->
                     RadioScreen(
-                        stations = Stations,
+                        stations = FallbackStations,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
@@ -192,13 +258,14 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun RadioScreen(
-    stations: Map<String, String>,
+    stations: List<Station>,
     modifier: Modifier = Modifier,
     initialStationIndex: Int = 0,
     initialMuted: Boolean = false
 ) {
     var currentStationIndex by rememberSaveable { mutableIntStateOf(initialStationIndex) }
     var isMuted by rememberSaveable { mutableStateOf(initialMuted) }
+    var availableStations by remember(stations) { mutableStateOf(stations) }
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -210,15 +277,28 @@ fun RadioScreen(
     val announcementController = remember(context, player) {
         player?.let { RadioAnnouncementController(context, it) }
     }
-    val stationNames = remember(stations) { stations.keys.toList() }
-    val currentStation = stationNames.getOrNull(currentStationIndex).orEmpty()
-    val currentUrl = stations[currentStation].orEmpty()
+
+    if (!isPreview) {
+        LaunchedEffect(stations) {
+            val remoteStations = withContext(Dispatchers.IO) {
+                StationConfigRepository.fetch()
+            }
+            if (remoteStations != null) {
+                availableStations = remoteStations
+                currentStationIndex = currentStationIndex.coerceIn(0, remoteStations.lastIndex)
+            }
+        }
+    }
+
+    val currentStation = availableStations.getOrNull(currentStationIndex)
+        ?: availableStations.firstOrNull()
+    val currentUrl = currentStation?.hlsUrl.orEmpty()
 
     LaunchedEffect(player, currentUrl) {
-        player?.let {
-            it.setMediaItem(MediaItem.fromUri(currentUrl))
-            it.prepare()
-            it.playWhenReady = lifecycleOwner.lifecycle.currentState
+        if (player != null && currentUrl.isNotEmpty()) {
+            player.setMediaItem(MediaItem.fromUri(currentUrl))
+            player.prepare()
+            player.playWhenReady = lifecycleOwner.lifecycle.currentState
                 .isAtLeast(Lifecycle.State.STARTED)
         }
     }
@@ -257,14 +337,13 @@ fun RadioScreen(
     ) {
         Surface(
             onClick = {
-                if (stationNames.isNotEmpty()) {
-                    val nextStationIndex = (currentStationIndex + 1) % stationNames.size
-                    val nextStation = stationNames[nextStationIndex]
+                if (availableStations.isNotEmpty()) {
+                    val nextStationIndex = (currentStationIndex + 1) % availableStations.size
+                    val nextStation = availableStations[nextStationIndex]
                     currentStationIndex = nextStationIndex
-                    val spokenName = StationSpokenNames[nextStation] ?: nextStation
                     val mutedSuffix = if (isMuted) ". Your radio audio is muted." else ""
                     announcementController?.announce(
-                        "Switching to $spokenName$mutedSuffix"
+                        "Switching to ${nextStation.ttsName}$mutedSuffix"
                     )
                 }
             },
@@ -272,7 +351,8 @@ fun RadioScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .semantics {
-                    contentDescription = "Station: $currentStation. Double tap to switch station."
+                    contentDescription =
+                        "Station: ${currentStation?.label.orEmpty()}. Double tap to switch station."
                 },
             shape = RoundedCornerShape(24.dp),
             color = Color.Black,
@@ -285,7 +365,7 @@ fun RadioScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = currentStation,
+                    text = currentStation?.label.orEmpty(),
                     color = Color.White,
                     fontSize = 150.sp,
                     fontWeight = FontWeight.Bold,
@@ -337,7 +417,7 @@ fun RadioScreen(
 fun RadioScreenPreview() {
     RadioTheme {
         RadioScreen(
-            stations = Stations,
+            stations = FallbackStations,
             modifier = Modifier.background(Color.Black),
             initialStationIndex = 0,
             initialMuted = false
@@ -350,7 +430,7 @@ fun RadioScreenPreview() {
 fun RadioScreenMutedPreview() {
     RadioTheme {
         RadioScreen(
-            stations = Stations,
+            stations = FallbackStations,
             modifier = Modifier.background(Color.Black),
             initialStationIndex = 1,
             initialMuted = true
