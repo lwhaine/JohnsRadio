@@ -31,7 +31,7 @@ internal val FALLBACK_STATIONS = listOf(
     Station("5", "5", "5 Live", listOf("Radio 5", "Radio 5 Live", "BBC 5 Live"), FIVE_LIVE_URL),
     Station(
         "G",
-        "G",
+        "Glos",
         "Gloucestershire",
         listOf("Radio Gloucestershire", "BBC Radio Gloucestershire", "Gloucester"),
         GLOUCESTERSHIRE_URL

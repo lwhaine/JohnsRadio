@@ -35,10 +35,22 @@ android {
     buildFeatures {
         compose = true
     }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir("build/generated/ksp/main/resources/assets")
+        }
+        getByName("debug") {
+            assets.srcDir("build/generated/ksp/debug/resources/assets")
+        }
+        getByName("release") {
+            assets.srcDir("build/generated/ksp/release/resources/assets")
+        }
+    }
 }
 
 ksp {
-    arg("appfunctions.strictMode", "true")
+    arg("appfunctions.generateAppFunctions", "true")
 }
 
 dependencies {
@@ -61,4 +73,11 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
+    dependsOn("kspDebugKotlin")
+}
+tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
+    dependsOn("kspReleaseKotlin")
 }
