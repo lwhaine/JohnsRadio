@@ -2,7 +2,7 @@
   "stations": [
     {
       "id": "5",
-      "label": "5",
+      "label": "5 Live",
       "ttsName": "5 Live",
       "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_89021708/live/ww/bbc_radio_five_live/bbc_radio_five_live.isml/bbc_radio_five_live-audio%3d96000.norewind.m3u8"
     },
