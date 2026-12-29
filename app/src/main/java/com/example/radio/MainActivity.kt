@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -44,10 +45,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -72,7 +75,8 @@ private const val FiveLiveUrl =
 private const val GloucestershireUrl =
     "http://as-hls-ww-live.akamaized.net/pool_74607547/live/ww/bbc_radio_gloucestershire/" +
         "bbc_radio_gloucestershire.isml/bbc_radio_gloucestershire-audio%3d96000.norewind.m3u8"
-
+private const val FiveLiveExtraUrl =
+    "http://as-hls-uk-live.akamaized.net/pool_47700285/live/uk/bbc_radio_five_live_sports_extra/bbc_radio_five_live_sports_extra.isml/bbc_radio_five_live_sports_extra-audio%3d96000.norewind.m3u8"
 data class Station(
     val id: String,
     val label: String,
@@ -82,8 +86,10 @@ data class Station(
 
 private val FallbackStations = listOf(
     Station("5", "5", "5 Live", FiveLiveUrl),
-    Station("G", "G", "Gloucestershire", GloucestershireUrl)
+    Station("G", "G", "Gloucestershire", GloucestershireUrl),
+    Station("5 extra", "5 extra", "Radio 5 Live Sports Extra", FiveLiveExtraUrl),
 )
+
 private val MutedYellow = Color(0xFFFFD600)
 
 private object StationConfigRepository {
@@ -360,17 +366,24 @@ fun RadioScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp),
+                    .fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = currentStation?.label.orEmpty(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
                     color = Color.White,
-                    fontSize = 150.sp,
+                    style = TextStyle(lineHeight = 1.1.em),
+                    autoSize = TextAutoSize.StepBased(
+                        maxFontSize = 512.sp,
+                        stepSize = 2.sp
+                    ),
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 48.sp,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    softWrap = true,
+                    maxLines = Int.MAX_VALUE
                 )
             }
         }
@@ -432,7 +445,20 @@ fun RadioScreenMutedPreview() {
         RadioScreen(
             stations = FallbackStations,
             modifier = Modifier.background(Color.Black),
-            initialStationIndex = 1,
+            initialStationIndex = 2,
+            initialMuted = true
+        )
+    }
+}
+
+@Preview(name = "5 Live Extra - Muted", showSystemUi = true)
+@Composable
+fun FiveLivePreview() {
+    RadioTheme {
+        RadioScreen(
+            stations = FallbackStations,
+            modifier = Modifier.background(Color.Black),
+            initialStationIndex = 2,
             initialMuted = true
         )
     }

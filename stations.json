@@ -13,20 +13,8 @@
       "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_74607547/live/ww/bbc_radio_gloucestershire/bbc_radio_gloucestershire.isml/bbc_radio_gloucestershire-audio%3d96000.norewind.m3u8"
     },
     {
-      "id": "6",
-      "label": "6",
-      "ttsName": "6 Music",
-      "hlsUrl": "http://as-hls-ww-live.akamaized.net/pool_81827798/live/ww/bbc_6music/bbc_6music.isml/bbc_6music-audio%3d96000.norewind.m3u8"
-    },
-    {
-      "id": "3",
-      "label" : "3",
-      "ttsName" : "Radio 3",
-      "hlsUrl" : "http://as-hls-ww-live.akamaized.net/pool_23461179/live/ww/bbc_radio_three/bbc_radio_three.isml/bbc_radio_three-audio%3d96000.norewind.m3u8"
-    },
-    {
-      "id": "5livesportsxtra",
-      "label" : "5 extra",
+      "id": "5x",
+      "label" : "5 sport",
       "ttsName" : "Radio 5 Live sports extra",
       "hlsUrl" : "http://as-hls-uk-live.akamaized.net/pool_47700285/live/uk/bbc_radio_five_live_sports_extra/bbc_radio_five_live_sports_extra.isml/bbc_radio_five_live_sports_extra-audio%3d96000.norewind.m3u8"
     }
