@@ -2,6 +2,7 @@ package com.example.radio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -157,6 +158,7 @@ private class RadioAnnouncementController(
     private var isTtsReady = false
     private var isMuted = false
     private var isDucking = false
+    private var isAudioFocusDucked = false
     private var pendingAnnouncement: String? = null
     private var utteranceId = 0
     private val textToSpeech: TextToSpeech
@@ -203,6 +205,13 @@ private class RadioAnnouncementController(
         applyRadioVolume()
     }
 
+    fun setAudioFocusDucked(ducked: Boolean) {
+        isAudioFocusDucked = ducked
+        applyRadioVolume()
+    }
+
+    fun isAnnouncing(): Boolean = isDucking
+
     fun announce(message: String) {
         pendingAnnouncement = message
         if (isTtsReady) {
@@ -233,10 +242,73 @@ private class RadioAnnouncementController(
 
     private fun applyRadioVolume() {
         player.volume = when {
-            isMuted -> 0f
+            isMuted || isAudioFocusDucked -> 0f
             isDucking -> DUCKED_RADIO_VOLUME
             else -> 1f
         }
+    }
+}
+
+private class RadioAudioFocusController(
+    context: Context,
+    private val player: ExoPlayer,
+    private val isInternalAnnouncementActive: () -> Boolean,
+    private val onDuckedChanged: (Boolean) -> Unit
+) {
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var wasPlayingBeforeLoss = false
+    private var hasFocus = false
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                onDuckedChanged(false)
+                if (wasPlayingBeforeLoss) {
+                    player.play()
+                }
+                wasPlayingBeforeLoss = false
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                onDuckedChanged(true)
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (isInternalAnnouncementActive()) {
+                    onDuckedChanged(true)
+                } else {
+                    wasPlayingBeforeLoss = player.isPlaying || player.playWhenReady
+                    player.pause()
+                    onDuckedChanged(true)
+                }
+            }
+        }
+    }
+
+    fun start() {
+        if (hasFocus) return
+
+        hasFocus = audioManager.requestAudioFocus(
+            focusListener,
+            AudioManager.STREAM_MUSIC,
+            AudioManager.AUDIOFOCUS_GAIN
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        if (hasFocus) {
+            onDuckedChanged(false)
+            player.play()
+        }
+    }
+
+    fun stop() {
+        if (!hasFocus) return
+
+        audioManager.abandonAudioFocus(focusListener)
+        hasFocus = false
+        wasPlayingBeforeLoss = false
+        player.pause()
+        onDuckedChanged(false)
     }
 }
 
@@ -278,11 +350,31 @@ fun RadioScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalInspectionMode.current
     val player = remember(context, isPreview) {
-        if (isPreview) null else ExoPlayer.Builder(context).build()
+        if (isPreview) {
+            null
+        } else {
+            ExoPlayer.Builder(context).build().apply {
+                setHandleAudioBecomingNoisy(true)
+            }
+        }
     }
     val latestMuted by rememberUpdatedState(isMuted)
     val announcementController = remember(context, player) {
         player?.let { RadioAnnouncementController(context, it) }
+    }
+    val audioFocusController = remember(context, player, announcementController) {
+        player?.let {
+            RadioAudioFocusController(
+                context = context,
+                player = it,
+                isInternalAnnouncementActive = {
+                    announcementController?.isAnnouncing() == true
+                },
+                onDuckedChanged = { ducked ->
+                    announcementController?.setAudioFocusDucked(ducked)
+                }
+            )
+        }
     }
 
     if (!isPreview) {
@@ -316,16 +408,15 @@ fun RadioScreen(
         announcementController?.setMuted(latestMuted)
     }
 
-    if (player != null && announcementController != null) {
-        DisposableEffect(player, announcementController, lifecycleOwner) {
+    if (player != null && announcementController != null && audioFocusController != null) {
+        DisposableEffect(player, announcementController, audioFocusController, lifecycleOwner) {
             val observer = object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
-
-                    player.play()
+                    audioFocusController.start()
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
-                    player.pause()
+                    audioFocusController.stop()
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -333,6 +424,7 @@ fun RadioScreen(
             onDispose {
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 announcementController.release()
+                audioFocusController.stop()
                 player.release()
             }
         }
