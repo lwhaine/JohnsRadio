@@ -14,7 +14,7 @@
     },
     {
       "id": "5x",
-      "label" : "5 sport",
+      "label" : "5 Sport",
       "ttsName" : "Radio 5 Live sports extra",
       "hlsUrl" : "http://as-hls-uk-live.akamaized.net/pool_47700285/live/uk/bbc_radio_five_live_sports_extra/bbc_radio_five_live_sports_extra.isml/bbc_radio_five_live_sports_extra-audio%3d96000.norewind.m3u8"
     }

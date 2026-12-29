@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.radio.ui.theme.RadioTheme
@@ -85,9 +86,9 @@ data class Station(
 )
 
 private val FallbackStations = listOf(
-    Station("5", "5", "5 Live", FiveLiveUrl),
+    Station("5", "5 Live", "5 Live", FiveLiveUrl),
     Station("G", "G", "Gloucestershire", GloucestershireUrl),
-    Station("5 extra", "5 extra", "Radio 5 Live Sports Extra", FiveLiveExtraUrl),
+    Station("5 sport", "5 sport", "5 Live Sports Extra", FiveLiveExtraUrl),
 )
 
 private val MutedYellow = Color(0xFFFFD600)
@@ -285,13 +286,15 @@ fun RadioScreen(
     }
 
     if (!isPreview) {
-        LaunchedEffect(stations) {
-            val remoteStations = withContext(Dispatchers.IO) {
-                StationConfigRepository.fetch()
-            }
-            if (remoteStations != null) {
-                availableStations = remoteStations
-                currentStationIndex = currentStationIndex.coerceIn(0, remoteStations.lastIndex)
+        LaunchedEffect(lifecycleOwner, stations) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val remoteStations = withContext(Dispatchers.IO) {
+                    StationConfigRepository.fetch()
+                }
+                if (remoteStations != null) {
+                    availableStations = remoteStations
+                    currentStationIndex = currentStationIndex.coerceIn(0, remoteStations.lastIndex)
+                }
             }
         }
     }
@@ -317,6 +320,7 @@ fun RadioScreen(
         DisposableEffect(player, announcementController, lifecycleOwner) {
             val observer = object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
+
                     player.play()
                 }
 
